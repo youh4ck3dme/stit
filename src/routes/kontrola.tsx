@@ -7,6 +7,7 @@ import { checkMessage } from "@/lib/shield/ask";
 import { SAMPLES, analyzeRules, redactSensitive } from "@/lib/shield/engine";
 import { quota, useShield, type CheckRecord } from "@/lib/shield/store";
 import {
+  appendAiObservation,
   getOrCreateDeviceHmacKey,
   threatDocFromText,
   toPersistedSafe,
@@ -144,13 +145,12 @@ function KontrolaPage() {
         }
         const analysis = result.analysis;
         const hmac = getOrCreateDeviceHmacKey();
-        const doc = toPersistedSafe(
-          threatDocFromText(source, analysis, {
-            hmacKey: hmac.key,
-            keyId: hmac.keyId,
-            storeRawText: useShield.getState().settings.storeText,
-          }),
-        );
+        const rulesDoc = threatDocFromText(source, analyzeRules(source), {
+          hmacKey: hmac.key,
+          keyId: hmac.keyId,
+          storeRawText: useShield.getState().settings.storeText,
+        });
+        const doc = toPersistedSafe(appendAiObservation(rulesDoc, analysis));
         useShield.getState().updateCheck(
           id,
           {
