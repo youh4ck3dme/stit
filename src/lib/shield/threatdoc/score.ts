@@ -1,7 +1,7 @@
 /**
  * Deterministic ThreatDoc scorer (policy 1.1.1).
- * Emits: updated signal.risk, ≥1 hypothesis, type_code, verdict.
- * Plugins never write these fields — only this function does.
+ * observations[] = sole source of truth.
+ * signal.risk + verdict + hypotheses = pure derivatives.
  */
 
 import { newHypId } from "./fingerprint.ts";
@@ -40,49 +40,65 @@ const K_MALICIOUS = 2.4;
 const K_BENIGN = 1.8;
 const GROUP_DECAY = 0.35;
 
-/** assert.code → type_code (dominant evidence map). */
-export const ASSERT_TYPE_CODE: Record<string, string> = {
-  LOOKALIKE_DOMAIN: "fake_post",
-  SUSPICIOUS_TLD_BRAND: "fake_brand",
-  URGENCY_PAYMENT_PRESSURE: "payment_pressure",
-  FAMILY_IMPERSONATION_TRANSFER: "family_emergency_scam",
-  OFFICIAL_DOMAIN_EXACT: "ok_official",
-  PATTERN_MATCH: "known_campaign",
-  DOMAIN_IN_BLOCKLIST: "phishing_domain",
-  URL_IN_BLOCKLIST: "phishing_url",
-  OPENPHISH_ACTIVE_URL: "phishing_url",
-  OPENPHISH_DOMAIN_HIT: "phishing_domain",
-  AUTHORITY_RISKY_ESHOP: "risky_eshop",
-  ESHOP_TRUST_LOW: "risky_eshop",
-  ESHOP_TRUST_HIGH: "ok_merchant",
-  AI_SOCIAL_ENGINEERING: "social_engineering",
-  AI_BRAND_IMPERSONATION: "fake_brand",
-  AI_BENIGN_CONTEXT: "ok_context",
-  COMMUNITY_SAFE_VOTE: "community_benign",
-  CAMPAIGN_IOC_HIT: "known_campaign",
-  SAFEBROWSING_THREAT: "phishing_url",
-  PHONE_SPAM_SCORE: "spam_phone",
-  CERT_ADVISORY_IOC: "cert_advisory",
-};
-
-const TYPE_LABELS: Record<string, LocalizedText> = {
-  fake_post: { sk: "Falošná pošta", cs: "Falešná pošta" },
-  fake_brand: { sk: "Falošná značka", cs: "Falešná značka" },
-  payment_pressure: { sk: "Nátlak na platbu", cs: "Nátlak na platbu" },
-  family_emergency_scam: { sk: "Podvod „Ahoj mami“", cs: "Podvod „Ahoj mami“" },
-  known_campaign: { sk: "Známa podvodná kampaň", cs: "Známá podvodná kampaň" },
-  phishing_domain: { sk: "Phishingová doména", cs: "Phishingová doména" },
-  phishing_url: { sk: "Phishingový odkaz", cs: "Phishingový odkaz" },
-  risky_eshop: { sk: "Rizikový e-shop", cs: "Rizikový e-shop" },
-  social_engineering: { sk: "Sociálne inžinierstvo", cs: "Sociální inženýrství" },
-  cert_advisory: { sk: "Varovanie CERT", cs: "Varování CERT" },
-  spam_phone: { sk: "Podozrivé číslo", cs: "Podezřelé číslo" },
-  ok_official: { sk: "Oficiálny odkaz", cs: "Oficiální odkaz" },
-  ok_merchant: { sk: "Dôveryhodný obchod", cs: "Důvěryhodný obchod" },
-  ok_context: { sk: "Bežná správa", cs: "Běžná zpráva" },
-  community_benign: { sk: "Komunita: v poriadku", cs: "Komunita: v pořádku" },
-  unknown_scam: { sk: "Podozrivá správa", cs: "Podezřelá zpráva" },
-  empty: { sk: "Prázdna správa", cs: "Prázdná zpráva" },
+const TYPE_BY_CODE: Record<
+  string,
+  { type_code: string; label: string; hypothesis: string }
+> = {
+  LOOKALIKE_DOMAIN: {
+    type_code: "phishing_link",
+    label: "Falošný odkaz",
+    hypothesis: "phishing.lookalike",
+  },
+  DOMAIN_IN_BLOCKLIST: {
+    type_code: "phishing_link",
+    label: "Falošný odkaz",
+    hypothesis: "phishing.blocklist",
+  },
+  URL_IN_BLOCKLIST: {
+    type_code: "phishing_link",
+    label: "Falošný odkaz",
+    hypothesis: "phishing.blocklist",
+  },
+  FAMILY_IMPERSONATION_TRANSFER: {
+    type_code: "family_scam",
+    label: "Podvod „Ahoj mami“",
+    hypothesis: "impersonation.family",
+  },
+  AUTHORITY_RISKY_ESHOP: {
+    type_code: "risky_eshop",
+    label: "Rizikový e-shop",
+    hypothesis: "ecommerce.risky_shop",
+  },
+  ESHOP_TRUST_LOW: {
+    type_code: "risky_eshop",
+    label: "Rizikový e-shop",
+    hypothesis: "ecommerce.risky_shop",
+  },
+  URGENCY_PAYMENT_PRESSURE: {
+    type_code: "payment_scam",
+    label: "Nátlak na platbu",
+    hypothesis: "scam.urgency_pay",
+  },
+  OFFICIAL_DOMAIN_EXACT: {
+    type_code: "ok_official",
+    label: "Oficiálny odkaz",
+    hypothesis: "benign.official",
+  },
+  PATTERN_MATCH: {
+    type_code: "known_campaign",
+    label: "Známa podvodná kampaň",
+    hypothesis: "campaign.pattern",
+  },
+  AI_SOCIAL_ENGINEERING: {
+    type_code: "social_engineering",
+    label: "Sociálne inžinierstvo",
+    hypothesis: "ai.social_engineering",
+  },
+  COMMUNITY_SAFE_VOTE: {
+    type_code: "community_benign",
+    label: "Komunita: v poriadku",
+    hypothesis: "community.benign",
+  },
 };
 
 const DEFAULT_STEPS: Record<VerdictBand, { code: string; text: LocalizedText }[]> = {
@@ -105,10 +121,7 @@ const DEFAULT_STEPS: Record<VerdictBand, { code: string; text: LocalizedText }[]
         cs: "Ověř odesílatele přes oficiální kontakt",
       },
     },
-    {
-      code: "DO_NOT_PAY",
-      text: { sk: "Zatiaľ nič neplať", cs: "Zatím nic neplať" },
-    },
+    { code: "DO_NOT_PAY", text: { sk: "Zatiaľ nič neplať", cs: "Zatím nic neplať" } },
   ],
   "v-poriadku": [
     {
@@ -143,18 +156,14 @@ function bandOf(score: number): VerdictBand {
 function riskBand(score: number): Signal["risk"]["band"] {
   if (score >= 70) return "scam";
   if (score >= 35) return "suspicious";
-  if (score <= 15) return "benign";
+  if (score > 0) return "benign";
   return "unknown";
 }
 
-type Active = {
-  obs: Observation;
-  rEff: number;
-  effStrength: number;
-};
+type Active = { obs: Observation; rEff: number; effStrength: number };
 
-function activeObservations(doc: ThreatDoc, nowMs: number): Active[] {
-  return doc.observations
+function toActive(obsList: readonly Observation[], nowMs: number): Active[] {
+  return obsList
     .filter((o) => !o.expires_at || Date.parse(o.expires_at) > nowMs)
     .map((o) => {
       const tier = o.source.trust_tier;
@@ -168,132 +177,11 @@ function activeObservations(doc: ThreatDoc, nowMs: number): Active[] {
     });
 }
 
-function explainText(code: string, payload: Observation["assert"]["payload"]): LocalizedText {
-  const domain = typeof payload.domain === "string" ? payload.domain : "";
-  const official =
-    typeof payload.official_domain === "string" ? payload.official_domain : "";
-  switch (code) {
-    case "LOOKALIKE_DOMAIN":
-      return {
-        sk: `Doména ${domain} napodobňuje oficiálnu ${official || "značku"}`,
-        cs: `Doména ${domain} napodobuje oficiální ${official || "značku"}`,
-      };
-    case "DOMAIN_IN_BLOCKLIST":
-      return {
-        sk: "Doména je evidovaná v phishingovom blockliste",
-        cs: "Doména je vedena v phishingovém blocklistu",
-      };
-    case "PATTERN_MATCH":
-      return {
-        sk: "Text zodpovedá známej podvodnej kampani",
-        cs: "Text odpovídá známé podvodné kampani",
-      };
-    case "FAMILY_IMPERSONATION_TRANSFER":
-      return {
-        sk: "Vydáva sa za člena rodiny a žiada prevod",
-        cs: "Vydává se za člena rodiny a žádá převod",
-      };
-    case "AUTHORITY_RISKY_ESHOP":
-      return {
-        sk: "E-shop je na oficiálnom zozname rizikových e-shopov",
-        cs: "E-shop je na oficiálním seznamu rizikových e-shopů",
-      };
-    case "ESHOP_TRUST_LOW":
-      return {
-        sk: "Veľmi nízka dôveryhodnosť e-shopu",
-        cs: "Velmi nízká důvěryhodnost e-shopu",
-      };
-    case "COMMUNITY_SAFE_VOTE":
-      return {
-        sk: "Existujú protichodné používateľské hlasy",
-        cs: "Existují rozporuplné uživatelské hlasy",
-      };
-    case "OFFICIAL_DOMAIN_EXACT":
-      return {
-        sk: "Odkaz sedí s oficiálnou stránkou",
-        cs: "Odkaz sedí s oficiální stránkou",
-      };
-    case "AI_SOCIAL_ENGINEERING":
-      return {
-        sk: "Jazyková analýza potvrdila sociálne inžinierstvo",
-        cs: "Jazyková analýza potvrdila sociální inženýrství",
-      };
-    default:
-      return { sk: code, cs: code };
-  }
-}
-
-/**
- * type_code priority:
- * 1) entity.campaign linked from strongest malicious obs
- * 2) dominant assert.code map by |deltaL|
- * 3) unknown_scam / empty
- */
-export function selectTypeCode(input: {
-  doc: ThreatDoc;
-  topCodes: string[];
-  band: VerdictBand;
-}): { type_code: string; type: LocalizedText; hyp_label: string } {
-  const { doc, topCodes, band } = input;
-  const campaign = doc.entities.find((e) => e.class === "campaign" && e.lifecycle === "active");
-  if (campaign && band !== "v-poriadku") {
-    const fromName = campaign.id.replace(/^ent_camp_/, "").replace(/_/g, ".");
-    const code =
-      campaign.id.includes("posta")
-        ? "fake_post"
-        : campaign.id.includes("ahoj") || campaign.id.includes("mami")
-          ? "family_emergency_scam"
-          : campaign.id.includes("slevy") || campaign.id.includes("eshop")
-            ? "risky_eshop"
-            : ASSERT_TYPE_CODE[topCodes[0] ?? ""] ?? "known_campaign";
-    return {
-      type_code: code,
-      type: campaign.name,
-      hyp_label: fromName.includes(".") ? fromName : `campaign.${fromName}`,
-    };
-  }
-
-  for (const code of topCodes) {
-    const mapped = ASSERT_TYPE_CODE[code];
-    if (mapped && !mapped.startsWith("ok_") && !mapped.startsWith("community_")) {
-      return {
-        type_code: mapped,
-        type: TYPE_LABELS[mapped] ?? TYPE_LABELS.unknown_scam!,
-        hyp_label: `assert.${code.toLowerCase()}`,
-      };
-    }
-  }
-
-  if (band === "v-poriadku") {
-    const benign = topCodes.map((c) => ASSERT_TYPE_CODE[c]).find((c) => c?.startsWith("ok_"));
-    const type_code = benign ?? "ok_context";
-    return {
-      type_code,
-      type: TYPE_LABELS[type_code] ?? TYPE_LABELS.ok_context!,
-      hyp_label: "benign.default",
-    };
-  }
-
-  if (!doc.subject.raw_redacted && doc.subject.kind === "message" && doc.signals.length === 0) {
-    return { type_code: "empty", type: TYPE_LABELS.empty!, hyp_label: "empty" };
-  }
-
-  return {
-    type_code: "unknown_scam",
-    type: TYPE_LABELS.unknown_scam!,
-    hyp_label: "unknown.scam",
-  };
-}
-
-export type ScoreResult = {
-  signals: Signal[];
-  hypotheses: Hypothesis[];
-  verdict: Verdict;
-};
-
-export function scoreThreatDoc(doc: ThreatDoc, nowMs: number = Date.now()): ScoreResult {
-  const active = activeObservations(doc, nowMs);
-
+function massFromActive(active: Active[]): {
+  posMass: number;
+  negMass: number;
+  contributions: Array<{ obs: Observation; deltaL: number }>;
+} {
   const grouped = new Map<string, Active[]>();
   for (const item of active) {
     if (item.effStrength === 0) continue;
@@ -320,30 +208,39 @@ export function scoreThreatDoc(doc: ThreatDoc, nowMs: number = Date.now()): Scor
     else negMass += Math.abs(groupStrength) * K_BENIGN;
   }
 
-  const prior = doc.subject.kind === "message" ? 0.15 : 0.1;
+  return { posMass, negMass, contributions };
+}
+
+function scoreFromMass(
+  prior: number,
+  posMass: number,
+  negMass: number,
+  active: Active[],
+  offlineDegraded: boolean,
+): {
+  score: number;
+  band: VerdictBand;
+  confidence: number;
+  conflict: ConflictLevel;
+  conflictScore: number;
+  posterior: number;
+  logPrior: number;
+  logPost: number;
+} {
   const logPrior = logit(prior);
   const logPost = clamp(logPrior + posMass - negMass, -8, 8);
   const posterior = sigmoid(logPost);
-
   const totalMass = posMass + negMass;
   const conflictScore =
     posMass > 0 && negMass > 0 ? (2 * Math.min(posMass, negMass)) / totalMass : 0;
   const conflict: ConflictLevel =
     conflictScore >= 0.55 ? "high" : conflictScore >= 0.25 ? "mild" : "none";
 
-  const offlineDegraded = doc.plugins.some(
-    (p) =>
-      p.status === "skipped_offline" ||
-      p.status === "timeout" ||
-      p.status === "circuit_open",
-  );
-
   let confidence = clamp(
-    (1 - Math.exp(-0.45 * totalMass)) * (1 - 0.5 * conflictScore),
+    (1 - Math.exp(-0.45 * Math.max(totalMass, 0.01))) * (1 - 0.5 * conflictScore),
     0.1,
     0.99,
   );
-
   let score = Math.round(posterior * 100);
 
   const hasOfficialMal = active.some(
@@ -369,7 +266,6 @@ export function scoreThreatDoc(doc: ThreatDoc, nowMs: number = Date.now()): Scor
 
   if (hasOfficialMal && !hasOfficialBenign) score = Math.max(score, 85);
 
-  // Align with stit-engine hard floors (core_rule detectors).
   const hasLookalike = active.some(
     (x) =>
       x.obs.assert.code === "LOOKALIKE_DOMAIN" &&
@@ -391,43 +287,163 @@ export function scoreThreatDoc(doc: ThreatDoc, nowMs: number = Date.now()): Scor
   }
   if (offlineDegraded && !hasOfficialMal) confidence = Math.min(confidence, 0.85);
 
-  const band = bandOf(score);
+  return {
+    score,
+    band: bandOf(score),
+    confidence,
+    conflict,
+    conflictScore,
+    posterior,
+    logPrior,
+    logPost,
+  };
+}
 
-  const topExplain = [...contributions]
-    .sort((a, b) => Math.abs(b.deltaL) - Math.abs(a.deltaL))
-    .slice(0, 5);
-  const sumAbs = topExplain.reduce((s, c) => s + Math.abs(c.deltaL), 0) || 1;
-  const explain = topExplain.map((c) => ({
-    code: c.obs.assert.code,
-    polarity: c.obs.assert.polarity,
-    weight_pct: Math.round((Math.abs(c.deltaL) / sumAbs) * 100),
-    text: explainText(c.obs.assert.code, c.obs.assert.payload),
-    obs_ids: [c.obs.id] as string[],
-  }));
+export function resolveTypeCode(
+  doc: ThreatDoc,
+  dominantObs: Observation | undefined,
+): { type_code: string; hypothesis: string; typeText: LocalizedText } {
+  const campaign = doc.entities.find((e) => e.class === "campaign" || e.class === "merchant");
+  if (campaign?.id.includes("posta")) {
+    return {
+      type_code: "fake_post",
+      hypothesis: "smishing.posta",
+      typeText: { sk: "Falošná pošta", cs: "Falešná pošta" },
+    };
+  }
+  if (campaign?.id.includes("ahoj_mami") || campaign?.id.includes("mami")) {
+    return {
+      type_code: "family_scam",
+      hypothesis: "impersonation.family",
+      typeText: { sk: "Podvod „Ahoj mami“", cs: "Podvod „Ahoj mami“" },
+    };
+  }
+  if (campaign?.class === "merchant") {
+    return {
+      type_code: "risky_eshop",
+      hypothesis: "ecommerce.risky_shop",
+      typeText: { sk: "Rizikový e-shop", cs: "Rizikový e-shop" },
+    };
+  }
 
-  // Per-signal risk from targeted observations
-  const signals: Signal[] = doc.signals.map((sig) => {
-    const targeted = contributions.filter((c) => c.obs.targets.includes(sig.id));
-    if (targeted.length === 0) {
+  const mapped = dominantObs ? TYPE_BY_CODE[dominantObs.assert.code] : undefined;
+  if (mapped) {
+    return {
+      type_code: mapped.type_code,
+      hypothesis: mapped.hypothesis,
+      typeText: { sk: mapped.label, cs: mapped.label },
+    };
+  }
+
+  if (!dominantObs) {
+    return {
+      type_code: "ok_context",
+      hypothesis: "scam.none",
+      typeText: { sk: "Bežná správa", cs: "Běžná zpráva" },
+    };
+  }
+
+  return {
+    type_code: "unknown_scam",
+    hypothesis: "scam.generic",
+    typeText: { sk: "Podozrivá aktivita", cs: "Podezřelá aktivita" },
+  };
+}
+
+function explainText(code: string, payload: Observation["assert"]["payload"]): LocalizedText {
+  const domain = typeof payload.domain === "string" ? payload.domain : "";
+  const official =
+    typeof payload.official_domain === "string" ? payload.official_domain : "";
+  switch (code) {
+    case "LOOKALIKE_DOMAIN":
       return {
-        ...sig,
-        risk: { score: Math.min(score, 40), band: riskBand(Math.min(score, 40)), confidence: 0.2 },
+        sk: `Doména ${domain} napodobňuje oficiálnu ${official || "značku"}`,
+        cs: `Doména ${domain} napodobuje oficiální ${official || "značku"}`,
       };
-    }
-    const local = targeted.reduce((s, c) => s + c.deltaL, 0);
-    const localScore = clamp(Math.round(sigmoid(logPrior + local) * 100), 0, 100);
+    case "DOMAIN_IN_BLOCKLIST":
+      return {
+        sk: "Doména je evidovaná v phishingovom blockliste",
+        cs: "Doména je vedena v phishingovém blocklistu",
+      };
+    case "FAMILY_IMPERSONATION_TRANSFER":
+      return {
+        sk: "Vydáva sa za člena rodiny a žiada prevod",
+        cs: "Vydává se za člena rodiny a žádá převod",
+      };
+    case "AUTHORITY_RISKY_ESHOP":
+      return {
+        sk: "E-shop je na oficiálnom zozname rizikových e-shopov",
+        cs: "E-shop je na oficiálním seznamu rizikových e-shopů",
+      };
+    case "URGENCY_PAYMENT_PRESSURE":
+      return {
+        sk: "Správa tlačí na rýchlu platbu",
+        cs: "Zpráva tlačí na rychlou platbu",
+      };
+    case "OFFICIAL_DOMAIN_EXACT":
+      return {
+        sk: "Odkaz sedí s oficiálnou stránkou",
+        cs: "Odkaz sedí s oficiální stránkou",
+      };
+    default:
+      return { sk: code, cs: code };
+  }
+}
+
+export type ScoreResult = {
+  signals: Signal[];
+  hypotheses: Hypothesis[];
+  verdict: Verdict;
+};
+
+export function scoreThreatDoc(doc: ThreatDoc, nowMs: number = Date.now()): ScoreResult {
+  const offlineDegraded = doc.plugins.some(
+    (p) =>
+      p.status === "skipped_offline" ||
+      p.status === "timeout" ||
+      p.status === "circuit_open",
+  );
+
+  // Per-signal risk
+  const signals: Signal[] = doc.signals.map((sig) => {
+    const targeted = toActive(
+      doc.observations.filter((o) => o.targets.includes(sig.id)),
+      nowMs,
+    );
+    const prior = sig.kind === "url" || sig.kind === "domain" ? 0.2 : 0.1;
+    const { posMass, negMass } = massFromActive(targeted);
+    const scored = scoreFromMass(prior, posMass, negMass, targeted, false);
     return {
       ...sig,
       risk: {
-        score: localScore,
-        band: riskBand(localScore),
-        confidence: clamp(Math.abs(local) / 3, 0.15, 0.95),
+        score: scored.score,
+        band: riskBand(scored.score),
+        confidence: scored.confidence,
       },
     };
   });
 
-  const topCodes = topExplain.map((c) => c.obs.assert.code);
-  const selected = selectTypeCode({ doc, topCodes, band });
+  // Document-level
+  const active = toActive(doc.observations, nowMs);
+  const { posMass, negMass, contributions } = massFromActive(active);
+  const prior = doc.subject.kind === "message" ? 0.15 : 0.1;
+  const scored = scoreFromMass(prior, posMass, negMass, active, offlineDegraded);
+
+  const topExplain = [...contributions]
+    .sort((a, b) => Math.abs(b.deltaL) - Math.abs(a.deltaL))
+    .slice(0, 5);
+  const dominantObs = topExplain[0]?.obs;
+  const selected = resolveTypeCode(doc, dominantObs);
+
+  // Soft override: if band is v-poriadku and only benign, keep ok_* type
+  let type_code = selected.type_code;
+  let typeText = selected.typeText;
+  let hypLabel = selected.hypothesis;
+  if (scored.band === "v-poriadku" && !dominantObs) {
+    type_code = "ok_context";
+    hypLabel = "scam.none";
+    typeText = { sk: "Bežná správa", cs: "Běžná zpráva" };
+  }
 
   const supporting = active
     .filter((a) => a.obs.assert.polarity === "malicious")
@@ -437,72 +453,80 @@ export function scoreThreatDoc(doc: ThreatDoc, nowMs: number = Date.now()): Scor
     .map((a) => a.obs.id);
 
   const hypothesis: Hypothesis = {
-    id: newHypId(`${doc.doc_id}:${selected.hyp_label}`),
-    label: selected.hyp_label,
+    id: newHypId(`${doc.doc_id}:${hypLabel}`),
+    label: hypLabel,
     prior,
-    posterior,
-    log_odds_prior: logPrior,
-    log_odds_posterior: logPost,
+    posterior: scored.posterior,
+    log_odds_prior: scored.logPrior,
+    log_odds_posterior: scored.logPost,
     supporting_observations: supporting,
     contradicting_observations: contradicting,
-    conflict_score: conflictScore,
+    conflict_score: scored.conflictScore,
     decided_by_policy: POLICY_VERSION,
   };
 
-  const entityPlaybook = doc.entities.find((e) => e.id.includes("camp") || e.class === "campaign")
-    ?.playbook.steps;
+  const sumAbs = topExplain.reduce((s, c) => s + Math.abs(c.deltaL), 0) || 1;
+  const explain =
+    topExplain.length > 0
+      ? topExplain.map((c) => ({
+          code: c.obs.assert.code,
+          polarity: c.obs.assert.polarity,
+          weight_pct: Math.round((Math.abs(c.deltaL) / sumAbs) * 100),
+          text: explainText(c.obs.assert.code, c.obs.assert.payload),
+          obs_ids: [c.obs.id],
+        }))
+      : [
+          {
+            code: "NO_SIGNAL",
+            polarity: "neutral" as const,
+            weight_pct: 100,
+            text: {
+              sk: "Nenašli sme typický nátlak ani falošnú doménu",
+              cs: "Nenašli jsme typický nátlak ani falešnou doménu",
+            },
+            obs_ids: ["obs_none"],
+          },
+        ];
+
+  const entitySteps = doc.entities.find(
+    (e) => e.class === "campaign" || e.class === "merchant",
+  )?.playbook.steps;
   const steps =
-    entityPlaybook && entityPlaybook.length > 0 && band !== "v-poriadku"
-      ? entityPlaybook
+    entitySteps && entitySteps.length > 0 && scored.band !== "v-poriadku"
+      ? entitySteps
           .slice()
           .sort((a, b) => a.priority - b.priority)
           .slice(0, 3)
           .map((s) => ({ code: s.code, text: s.text }))
-      : DEFAULT_STEPS[band];
+      : DEFAULT_STEPS[scored.band];
 
-  const compromised = [] as Verdict["compromised"];
-  // Infer from redaction counts / claims
-  if ((doc.privacy.redacted_counts.card ?? 0) > 0) (compromised as string[]).push("card");
-  if ((doc.privacy.redacted_counts.iban ?? 0) > 0 || signals.some((s) => s.kind === "iban")) {
-    if (band !== "v-poriadku") (compromised as string[]).push("iban");
+  const compromised: Verdict["compromised"] = [];
+  if (scored.band !== "v-poriadku") {
+    if ((doc.privacy.redacted_counts.card ?? 0) > 0) (compromised as string[]).push("card");
+    if ((doc.privacy.redacted_counts.iban ?? 0) > 0 || signals.some((s) => s.kind === "iban")) {
+      (compromised as string[]).push("iban");
+    }
   }
 
-  const decidedAt = new Date(nowMs).toISOString();
-
   const verdict: Verdict = {
-    band,
-    score,
-    confidence,
-    conflict,
-    type_code: selected.type_code,
-    type: selected.type,
+    band: scored.band,
+    score: scored.score,
+    confidence: scored.confidence,
+    conflict: scored.conflict,
+    type_code,
+    type: typeText,
     policy_version: POLICY_VERSION,
     offline_degraded: offlineDegraded,
-    explain:
-      explain.length > 0
-        ? explain
-        : [
-            {
-              code: "NO_SIGNAL",
-              polarity: "neutral",
-              weight_pct: 100,
-              text: {
-                sk: "Nenašli sme typický nátlak ani falošnú doménu",
-                cs: "Nenašli jsme typický nátlak ani falešnou doménu",
-              },
-              obs_ids: ["obs_none"],
-            },
-          ],
+    explain,
     steps,
-    compromised: band === "v-poriadku" ? [] : compromised,
-    decided_at: decidedAt,
+    compromised,
+    decided_at: new Date(nowMs).toISOString(),
     from_hypotheses: [hypothesis.id],
   };
 
   return { signals, hypotheses: [hypothesis], verdict };
 }
 
-/** Apply score result onto a document and bump revision via caller-supplied event. */
 export function applyScore(doc: ThreatDoc, nowMs: number = Date.now()): ThreatDoc {
   const scored = scoreThreatDoc(doc, nowMs);
   return {

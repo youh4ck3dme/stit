@@ -11,6 +11,7 @@ function DetailPage() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
   const check = useShield((state) => state.checks.find((item) => item.id === id));
+  const threatDoc = useShield((state) => state.docs[id]);
   const family = useShield((state) => state.family);
   const deleteCheck = useShield((state) => state.deleteCheck);
   const addReport = useShield((state) => state.addReport);
@@ -62,6 +63,12 @@ function DetailPage() {
   return (
     <AppShell>
       <ResultBody analysis={analysis} pending={check.pendingAi} />
+      {threatDoc && (
+        <p className="mt-3 text-xs text-faint">
+          Forenzný záznam · {threatDoc.verdict.type_code} · konflikt{" "}
+          {threatDoc.verdict.conflict} · rev {threatDoc.revision}
+        </p>
+      )}
       {check.text && (
         <section className="mt-4 rounded-2xl border border-line bg-raised p-5">
           <h2 className="font-display text-2xl">Uložený text</h2>

@@ -326,24 +326,15 @@ export const ThreatDocSchema = z
     ext: z.record(z.string(), z.record(z.string(), z.unknown())),
   })
   .superRefine((doc, ctx) => {
-    // v1.1.1: revision === last patch seq (or 0 if empty)
-    if (doc.patches.length === 0) {
-      if (doc.revision !== 0) {
-        ctx.addIssue({
-          code: "custom",
-          message: "revision must be 0 when patches is empty",
-          path: ["revision"],
-        });
-      }
-    } else {
-      const last = doc.patches[doc.patches.length - 1]!;
-      if (doc.revision !== last.seq) {
-        ctx.addIssue({
-          code: "custom",
-          message: `revision must equal last patches.seq (${last.seq})`,
-          path: ["revision"],
-        });
-      }
+    // v1.1.1: revision === patches.at(-1)?.seq ?? 1
+    // (compact_snapshot resets seq to 1 and revision to 1)
+    const expected = doc.patches.at(-1)?.seq ?? 1;
+    if (doc.revision !== expected) {
+      ctx.addIssue({
+        code: "custom",
+        message: `revision must equal patches.at(-1)?.seq ?? 1 (expected ${expected})`,
+        path: ["revision"],
+      });
     }
   });
 

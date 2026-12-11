@@ -4,6 +4,7 @@ import { analyzeRules } from "../engine.ts";
 import { threatDocFromText } from "./from-engine.ts";
 import { PluginHost } from "./host.ts";
 import { persistedByteLength, toFamilyShare, toPersistedSafe } from "./project.ts";
+// patches stripped from persisted_safe
 import { scoreThreatDoc } from "./score.ts";
 import type { Observation, ThreatDoc } from "./types.ts";
 import { parseThreatDoc } from "./zod.ts";
@@ -23,10 +24,11 @@ describe("golden fixtures", () => {
     assert.ok(doc.verdict.score >= 70);
     assert.ok(
       doc.verdict.type_code === "fake_post" ||
-        doc.verdict.type_code === "phishing_domain" ||
-        doc.verdict.type_code === "payment_pressure" ||
+        doc.verdict.type_code === "phishing_link" ||
+        doc.verdict.type_code === "payment_scam" ||
         doc.verdict.type_code === "known_campaign",
     );
+    assert.equal("patches" in toPersistedSafe(doc), false);
     assert.ok(doc.hypotheses.length >= 1);
     assert.ok(doc.signals.every((s) => s.risk.score >= 0));
     assert.ok(doc.observations.some((o) => o.assert.code === "LOOKALIKE_DOMAIN"));
@@ -46,7 +48,7 @@ describe("golden fixtures", () => {
     parseThreatDoc(doc);
     assert.equal(doc.verdict.band, "podvod");
     assert.ok(
-      doc.verdict.type_code === "family_emergency_scam" ||
+      doc.verdict.type_code === "family_scam" ||
         doc.observations.some((o) => o.assert.code === "FAMILY_IMPERSONATION_TRANSFER"),
     );
     assert.ok(doc.subject.extracted.ibans.length >= 1);

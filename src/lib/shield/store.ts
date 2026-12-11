@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { Analysis, LinkFlag, Verdict } from "./engine";
+import type { PersistedThreatDoc } from "./threatdoc/project";
 
 export type Plan = "free" | "plus" | "rodina";
 
@@ -19,6 +20,9 @@ export type CheckRecord = {
   pendingAi?: boolean;
   text?: string;
 };
+
+/** Forensic ThreatDoc beside CheckRecord (localStorage eval). */
+export type ThreatDocStore = Record<string, PersistedThreatDoc>;
 
 export type FamilyAlert = {
   id: string;
@@ -67,6 +71,8 @@ type Settings = {
 type ShieldState = {
   settings: Settings;
   checks: CheckRecord[];
+  /** Parallel forensic docs keyed by CheckRecord.id */
+  docs: ThreatDocStore;
   family: FamilyState | null;
   reports: WrongReport[];
   setSenior: (senior: boolean) => void;
@@ -74,9 +80,13 @@ type ShieldState = {
   setStoreText: (storeText: boolean) => void;
   setDisplayName: (displayName: string) => void;
   setNotify: (notify: boolean) => void;
-  addCheck: (record: CheckRecord) => void;
+  addCheck: (record: CheckRecord, doc?: PersistedThreatDoc) => void;
   deleteCheck: (id: string) => void;
-  updateCheck: (id: string, patch: Partial<CheckRecord>) => void;
+  updateCheck: (
+    id: string,
+    patch: Partial<CheckRecord>,
+    doc?: PersistedThreatDoc,
+  ) => void;
   addReport: (report: WrongReport) => void;
   createFamily: (input: {
     name: string;
@@ -130,6 +140,7 @@ export const useShield = create<ShieldState>()(
     (set, get) => ({
       settings: emptySettings(),
       checks: [],
+      docs: {},
       family: null,
       reports: [],
       setSenior: (senior) => set((state) => ({ settings: { ...state.settings, senior } })),
@@ -139,21 +150,41 @@ export const useShield = create<ShieldState>()(
       setDisplayName: (displayName) =>
         set((state) => ({ settings: { ...state.settings, displayName } })),
       setNotify: (notify) => set((state) => ({ settings: { ...state.settings, notify } })),
-      addCheck: (record) =>
+      addCheck: (record, doc) =>
         set((state) => {
           const key = monthKey();
           const used = state.settings.monthKey === key ? state.settings.used : 0;
+          const checks = [record, ...state.checks].slice(0, 80);
+          const keep = new Set(checks.map((c) => c.id));
+          const docs: ThreatDocStore = { ...state.docs };
+          if (doc) docs[record.id] = doc;
+          for (const id of Object.keys(docs)) {
+            if (!keep.has(id)) delete docs[id];
+          }
           return {
-            checks: [record, ...state.checks].slice(0, 80),
+            checks,
+            docs,
             settings: { ...state.settings, monthKey: key, used: used + 1 },
           };
         }),
       deleteCheck: (id) =>
-        set((state) => ({ checks: state.checks.filter((item) => item.id !== id) })),
-      updateCheck: (id, patch) =>
-        set((state) => ({
-          checks: state.checks.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-        })),
+        set((state) => {
+          const docs = { ...state.docs };
+          delete docs[id];
+          return {
+            checks: state.checks.filter((item) => item.id !== id),
+            docs,
+          };
+        }),
+      updateCheck: (id, patch, doc) =>
+        set((state) => {
+          const docs = { ...state.docs };
+          if (doc) docs[id] = doc;
+          return {
+            checks: state.checks.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+            docs,
+          };
+        }),
       addReport: (report) =>
         set((state) => ({ reports: [report, ...state.reports].slice(0, 40) })),
       createFamily: ({ name, guardianName, guardianPhone }) =>
@@ -232,6 +263,7 @@ export const useShield = create<ShieldState>()(
         set({
           settings: emptySettings(),
           checks: [],
+          docs: {},
           family: null,
           reports: [],
         }),
