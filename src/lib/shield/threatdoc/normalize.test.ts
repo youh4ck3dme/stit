@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { sha256Hex } from "./fingerprint.ts";
 import {
   maskIban,
   normalizeDomain,
@@ -9,6 +10,15 @@ import {
   normalizePhrase,
   normalizeUrl,
 } from "./normalize.ts";
+
+describe("fingerprint sha256", () => {
+  it("matches NIST vector for abc", () => {
+    assert.equal(
+      sha256Hex("abc"),
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+  });
+});
 
 describe("normalize norm.v1", () => {
   it("normalizes domains with punycode host via URL", () => {

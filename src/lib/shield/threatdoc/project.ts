@@ -1,15 +1,18 @@
 /**
  * Storage projections: ephemeral_full → persisted_safe / family_share / CheckRecord.
+ * persisted_safe: NO patches[] — only revision + snapshot_hash in header.
  */
 
-import type { CheckRecord } from "../store.ts";
 import type { LinkFlag, Verdict } from "../engine.ts";
+import type { CheckRecord } from "../store.ts";
 import type { ThreatDoc, VisibilityScope } from "./types.ts";
 import { DEFAULT_GUARDIAN_FIELDS } from "./types.ts";
 
 const MAX_PERSISTED_BYTES = 4096;
 
-export function toPersistedSafe(doc: ThreatDoc): ThreatDoc {
+export type PersistedThreatDoc = Omit<ThreatDoc, "patches"> & { patches?: never };
+
+export function toPersistedSafe(doc: ThreatDoc): PersistedThreatDoc {
   const explainObs = new Set(doc.verdict.explain.flatMap((e) => e.obs_ids));
   const observations = doc.observations
     .filter((o) => explainObs.has(o.id))
@@ -25,21 +28,11 @@ export function toPersistedSafe(doc: ThreatDoc): ThreatDoc {
   const winner = doc.hypotheses.find((h) => doc.verdict.from_hypotheses.includes(h.id));
   const hypotheses = winner ? [winner] : doc.hypotheses.slice(0, 1);
 
-  const lastPatch = doc.patches[doc.patches.length - 1];
-  const patches = lastPatch
-    ? [
-        {
-          ...lastPatch,
-          op: "compact_snapshot" as const,
-          target_id: "snapshot",
-          payload: { from_revision: doc.revision },
-          seq: lastPatch.seq,
-        },
-      ]
-    : [];
+  const { patches: _drop, ...rest } = doc;
+  void _drop;
 
-  const out: ThreatDoc = {
-    ...doc,
+  const out: PersistedThreatDoc = {
+    ...rest,
     subject: {
       ...doc.subject,
       raw_redacted: doc.privacy.store_raw_text
@@ -59,7 +52,10 @@ export function toPersistedSafe(doc: ThreatDoc): ThreatDoc {
       ...s,
       value: {
         display: s.value.display,
-        normalized: s.kind === "phone" || s.kind === "iban" || s.kind === "email" ? null : s.value.normalized,
+        normalized:
+          s.kind === "phone" || s.kind === "iban" || s.kind === "email"
+            ? null
+            : s.value.normalized,
         norm_version: s.value.norm_version,
         fingerprint: s.value.fingerprint,
       },
@@ -82,8 +78,6 @@ export function toPersistedSafe(doc: ThreatDoc): ThreatDoc {
     })),
     observations,
     hypotheses,
-    patches,
-    revision: patches[0]?.seq ?? 0,
     plugins: doc.plugins.map((p) => ({
       id: p.id,
       version: p.version,
@@ -99,9 +93,7 @@ export function toPersistedSafe(doc: ThreatDoc): ThreatDoc {
     ext: {},
   };
 
-  // Soft budget: drop entity IoCs further if still large
-  let json = JSON.stringify(out);
-  if (json.length > MAX_PERSISTED_BYTES) {
+  if (JSON.stringify(out).length > MAX_PERSISTED_BYTES) {
     return {
       ...out,
       signals: out.signals.slice(0, 6),
@@ -116,11 +108,11 @@ function trimPayload(
   payload: Record<string, unknown>,
   maxBytes: number,
 ): Record<string, string | number | boolean | null | readonly (string | number | boolean)[]> {
-  const entries = Object.entries(payload).slice(0, 8);
-  const out: Record<string, string | number | boolean | null | readonly (string | number | boolean)[]> =
-    {};
-  let size = 2;
-  for (const [key, value] of entries) {
+  const out: Record<
+    string,
+    string | number | boolean | null | readonly (string | number | boolean)[]
+  > = {};
+  for (const [key, value] of Object.entries(payload).slice(0, 8)) {
     if (
       typeof value === "string" ||
       typeof value === "number" ||
@@ -129,20 +121,18 @@ function trimPayload(
       Array.isArray(value)
     ) {
       const next = { ...out, [key]: value as never };
-      const nextSize = JSON.stringify(next).length;
-      if (nextSize > maxBytes) break;
+      if (JSON.stringify(next).length > maxBytes) break;
       out[key] = value as never;
-      size = nextSize;
-      void size;
     }
   }
   return out;
 }
 
 export function toFamilyShare(doc: ThreatDoc): Record<string, unknown> {
-  const fields = new Set(doc.privacy.guardian_fields.length ? doc.privacy.guardian_fields : DEFAULT_GUARDIAN_FIELDS);
+  const fields = new Set(
+    doc.privacy.guardian_fields.length ? doc.privacy.guardian_fields : DEFAULT_GUARDIAN_FIELDS,
+  );
   const pick = (path: string, value: unknown) => (fields.has(path) ? value : undefined);
-
   const familyPatches = doc.patches.filter((p) => p.visibility === "family");
 
   return {
@@ -151,7 +141,6 @@ export function toFamilyShare(doc: ThreatDoc): Record<string, unknown> {
     subject: {
       kind: pick("subject.kind", doc.subject.kind),
       channels: pick("subject.channels", doc.subject.channels),
-      ...(doc.privacy.visibility === "none" ? {} : {}),
     },
     verdict: {
       band: pick("verdict.band", doc.verdict.band),
@@ -179,7 +168,7 @@ export function toFamilyShare(doc: ThreatDoc): Record<string, unknown> {
 
 export function toCheckRecord(
   doc: ThreatDoc,
-  extras?: { text?: string; pendingAi?: boolean },
+  extras?: { text?: string; pendingAi?: boolean; id?: string },
 ): CheckRecord {
   const linkHosts = doc.subject.extracted.domains.slice();
   const linkFlags: LinkFlag[] = doc.signals
@@ -192,7 +181,7 @@ export function toCheckRecord(
     });
 
   return {
-    id: doc.doc_id.replace(/^tdoc_/, "chk_").slice(0, 40),
+    id: extras?.id ?? doc.doc_id.replace(/^tdoc_/, "chk_").slice(0, 40),
     at: Date.parse(doc.created_at) || Date.now(),
     verdict: doc.verdict.band as Verdict,
     score: doc.verdict.score,
@@ -204,7 +193,9 @@ export function toCheckRecord(
     linkHosts,
     linkFlags,
     pendingAi: extras?.pendingAi,
-    text: extras?.text ?? (doc.privacy.store_raw_text ? doc.subject.raw_redacted ?? undefined : undefined),
+    text:
+      extras?.text ??
+      (doc.privacy.store_raw_text ? (doc.subject.raw_redacted ?? undefined) : undefined),
   };
 }
 

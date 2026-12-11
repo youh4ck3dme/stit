@@ -6,6 +6,12 @@ import { AppShell, QuotaLine } from "@/components/shield-ui";
 import { checkMessage } from "@/lib/shield/ask";
 import { SAMPLES, analyzeRules, redactSensitive } from "@/lib/shield/engine";
 import { quota, useShield, type CheckRecord } from "@/lib/shield/store";
+import {
+  appendAiObservation,
+  getOrCreateDeviceHmacKey,
+  threatDocFromText,
+  toPersistedSafe,
+} from "@/lib/shield/threatdoc";
 
 type Search = { text: string; url: string; title: string; vzor: string };
 
@@ -102,8 +108,18 @@ function KontrolaPage() {
     }
   }
 
-  function remember(record: CheckRecord) {
-    addCheck(record);
+  function remember(record: CheckRecord, sourceForDoc?: string) {
+    const hmac = getOrCreateDeviceHmacKey();
+    const rules = analyzeRules(sourceForDoc ?? record.text ?? "");
+    const doc = toPersistedSafe(
+      threatDocFromText(sourceForDoc ?? record.text ?? "", rules, {
+        hmacKey: hmac.key,
+        keyId: hmac.keyId,
+        storeRawText: settings.storeText,
+        nowMs: record.at,
+      }),
+    );
+    addCheck(record, doc);
     if (family && record.verdict !== "v-poriadku") {
       pushAlert({ checkId: record.id, verdict: record.verdict, type: record.type });
     }
@@ -128,18 +144,29 @@ function KontrolaPage() {
           return;
         }
         const analysis = result.analysis;
-        useShield.getState().updateCheck(id, {
-          verdict: analysis.verdict,
-          score: analysis.score,
-          type: analysis.type,
-          reasons: analysis.reasons,
-          steps: analysis.steps,
-          compromised: analysis.compromised,
-          source: analysis.source,
-          linkHosts: analysis.links.map((link) => link.host),
-          linkFlags: analysis.links.map((link) => link.flag),
-          pendingAi: false,
+        const hmac = getOrCreateDeviceHmacKey();
+        const rulesDoc = threatDocFromText(source, analyzeRules(source), {
+          hmacKey: hmac.key,
+          keyId: hmac.keyId,
+          storeRawText: useShield.getState().settings.storeText,
         });
+        const doc = toPersistedSafe(appendAiObservation(rulesDoc, analysis));
+        useShield.getState().updateCheck(
+          id,
+          {
+            verdict: analysis.verdict,
+            score: analysis.score,
+            type: analysis.type,
+            reasons: analysis.reasons,
+            steps: analysis.steps,
+            compromised: analysis.compromised,
+            source: analysis.source,
+            linkHosts: analysis.links.map((link) => link.host),
+            linkFlags: analysis.links.map((link) => link.flag),
+            pendingAi: false,
+          },
+          doc,
+        );
         if (useShield.getState().family && analysis.verdict !== "v-poriadku") {
           useShield.getState().pushAlert({
             checkId: id,
@@ -183,7 +210,7 @@ function KontrolaPage() {
         linkFlags: rules.links.map((link) => link.flag),
         text: settings.storeText ? redactSensitive(source).text : undefined,
       };
-      remember(record);
+      remember(record, source);
       refineLater(record.id, source);
       await navigate({ to: "/historia/$id", params: { id: record.id } });
       return;
@@ -214,7 +241,7 @@ function KontrolaPage() {
         linkFlags: analysis.links.map((link) => link.flag),
         text: settings.storeText ? redactSensitive(extracted).text : undefined,
       };
-      remember(record);
+      remember(record, extracted);
       setBusy(false);
       await navigate({ to: "/historia/$id", params: { id: record.id } });
     } catch {
