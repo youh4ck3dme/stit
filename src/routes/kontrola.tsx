@@ -8,6 +8,7 @@ import { SAMPLES, analyzeRules, redactSensitive } from "@/lib/shield/engine";
 import { quota, useShield, type CheckRecord } from "@/lib/shield/store";
 import {
   appendAiObservation,
+  enrichThreatDoc,
   getOrCreateDeviceHmacKey,
   threatDocFromText,
   toPersistedSafe,
@@ -108,18 +109,18 @@ function KontrolaPage() {
     }
   }
 
-  function remember(record: CheckRecord, sourceForDoc?: string) {
+  async function remember(record: CheckRecord, sourceForDoc?: string) {
     const hmac = getOrCreateDeviceHmacKey();
     const rules = analyzeRules(sourceForDoc ?? record.text ?? "");
-    const doc = toPersistedSafe(
-      threatDocFromText(sourceForDoc ?? record.text ?? "", rules, {
-        hmacKey: hmac.key,
-        keyId: hmac.keyId,
-        storeRawText: settings.storeText,
-        nowMs: record.at,
-      }),
-    );
-    addCheck(record, doc);
+    const base = threatDocFromText(sourceForDoc ?? record.text ?? "", rules, {
+      hmacKey: hmac.key,
+      keyId: hmac.keyId,
+      storeRawText: settings.storeText,
+      nowMs: record.at,
+    });
+    // Dual-write: CheckRecord stays UI source of truth; ThreatDoc may gain feed.destroylist.
+    const enriched = await enrichThreatDoc(base, { nowMs: record.at });
+    addCheck(record, toPersistedSafe(enriched));
     if (family && record.verdict !== "v-poriadku") {
       pushAlert({ checkId: record.id, verdict: record.verdict, type: record.type });
     }
@@ -138,7 +139,7 @@ function KontrolaPage() {
 
   function refineLater(id: string, source: string) {
     void withTimeout(run({ data: { text: source } }), 20_000)
-      .then((result) => {
+      .then(async (result) => {
         if (!result.ok) {
           useShield.getState().updateCheck(id, { pendingAi: false });
           return;
@@ -150,7 +151,9 @@ function KontrolaPage() {
           keyId: hmac.keyId,
           storeRawText: useShield.getState().settings.storeText,
         });
-        const doc = toPersistedSafe(appendAiObservation(rulesDoc, analysis));
+        const withAi = appendAiObservation(rulesDoc, analysis);
+        const enriched = await enrichThreatDoc(withAi);
+        const doc = toPersistedSafe(enriched);
         useShield.getState().updateCheck(
           id,
           {
@@ -210,7 +213,7 @@ function KontrolaPage() {
         linkFlags: rules.links.map((link) => link.flag),
         text: settings.storeText ? redactSensitive(source).text : undefined,
       };
-      remember(record, source);
+      await remember(record, source);
       refineLater(record.id, source);
       await navigate({ to: "/historia/$id", params: { id: record.id } });
       return;
@@ -241,7 +244,7 @@ function KontrolaPage() {
         linkFlags: analysis.links.map((link) => link.flag),
         text: settings.storeText ? redactSensitive(extracted).text : undefined,
       };
-      remember(record, extracted);
+      await remember(record, extracted);
       setBusy(false);
       await navigate({ to: "/historia/$id", params: { id: record.id } });
     } catch {
