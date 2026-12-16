@@ -1,6 +1,7 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Flag, Share2, Trash2, Users } from "lucide-react";
 import { useState } from "react";
+import { ForensicPanel } from "@/components/forensic-panel";
 import { AppShell, ResultBody } from "@/components/shield-ui";
 import { VERDICT_LABEL, type Analysis } from "@/lib/shield/engine";
 import { useShield } from "@/lib/shield/store";
@@ -12,6 +13,7 @@ function DetailPage() {
   const navigate = useNavigate();
   const check = useShield((state) => state.checks.find((item) => item.id === id));
   const threatDoc = useShield((state) => state.docs[id]);
+  const senior = useShield((state) => state.settings.senior);
   const family = useShield((state) => state.family);
   const deleteCheck = useShield((state) => state.deleteCheck);
   const addReport = useShield((state) => state.addReport);
@@ -63,14 +65,9 @@ function DetailPage() {
   return (
     <AppShell>
       <ResultBody analysis={analysis} pending={check.pendingAi} />
-      {threatDoc && (
-        <p className="mt-3 text-xs text-faint">
-          Forenzný záznam · {threatDoc.verdict.type_code} · konflikt{" "}
-          {threatDoc.verdict.conflict} · rev {threatDoc.revision}
-        </p>
-      )}
+      {threatDoc && <ForensicPanel doc={threatDoc} senior={senior} />}
       {check.text && (
-        <section className="mt-4 rounded-2xl border border-line bg-raised p-5">
+        <section className="mt-4 border-t border-line pt-4">
           <h2 className="font-display text-2xl">Uložený text</h2>
           <p className="mt-2 whitespace-pre-wrap text-sm text-muted">{check.text}</p>
         </section>
