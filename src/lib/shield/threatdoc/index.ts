@@ -5,6 +5,17 @@ export * from "./score.ts";
 export * from "./project.ts";
 export * from "./from-engine.ts";
 export * from "./ai-refine.ts";
+export * from "./enrich.ts";
 export * from "./host.ts";
 export * from "./zod.ts";
 export { STIT_RULES_MANIFEST, runStitRules } from "./plugins/stit-rules.ts";
+export {
+  DESTROYLIST_MANIFEST,
+  DESTROYLIST_PLUGIN_ID,
+  runDestroyList,
+} from "./plugins/destroylist.ts";
+export {
+  DESTROYLIST_CACHE_KEY,
+  createLocalStorageDestroyListCache,
+  createMemoryDestroyListCache,
+} from "./plugins/destroylist-cache.ts";
