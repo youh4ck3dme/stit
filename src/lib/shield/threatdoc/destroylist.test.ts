@@ -110,7 +110,8 @@ describe("feed.destroylist", () => {
 
     const enriched = await enrichThreatDoc(base, {
       fetchImpl,
-      cache,
+      destroyListCache: cache,
+      skipScamdb: true,
       nowMs: Date.parse("2026-12-16T00:10:02Z"),
     });
     // Host treats no_match as a successful run with zero observations.
@@ -138,7 +139,8 @@ describe("feed.destroylist", () => {
 
     const enriched = await enrichThreatDoc(base, {
       fetchImpl,
-      cache,
+      destroyListCache: cache,
+      skipScamdb: true,
       nowMs: Date.parse("2026-12-16T00:20:01Z"),
     });
     const run = enriched.plugins.find((p) => p.id === DESTROYLIST_PLUGIN_ID);

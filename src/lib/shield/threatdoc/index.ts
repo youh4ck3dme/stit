@@ -19,3 +19,14 @@ export {
   createLocalStorageDestroyListCache,
   createMemoryDestroyListCache,
 } from "./plugins/destroylist-cache.ts";
+export {
+  SCAMDB_MANIFEST,
+  SCAMDB_PLUGIN_ID,
+  buildScamdbIndex,
+  runScamdb,
+} from "./plugins/scamdb.ts";
+export {
+  SCAMDB_CACHE_KEY,
+  createLocalStorageScamdbCache,
+  createMemoryScamdbCache,
+} from "./plugins/scamdb-cache.ts";
