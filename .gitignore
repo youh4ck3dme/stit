@@ -11,3 +11,5 @@ dist
 .env.*
 .DS_Store
 AGENTS.md
+test-results/
+playwright-report/
