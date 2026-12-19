@@ -77,6 +77,7 @@ function ProfilPage() {
           hint="Väčšie písmo, jedna hlavná akcia, tlačidlo Zavolať."
           checked={settings.senior}
           onChange={setSenior}
+          testId="toggle-senior"
         />
         <div>
           <Toggle
@@ -163,14 +164,16 @@ function Toggle({
   hint,
   checked,
   onChange,
+  testId,
 }: {
   label: string;
   hint: string;
   checked: boolean;
   onChange: (value: boolean) => void;
+  testId?: string;
 }) {
   return (
-    <label className="flex items-start justify-between gap-3">
+    <label className="flex min-h-12 items-start justify-between gap-3">
       <span>
         <span className="block text-fg">{label}</span>
         <span className="mt-1 block text-xs text-faint">{hint}</span>
@@ -180,6 +183,7 @@ function Toggle({
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
         className="mt-1 size-5 accent-brass"
+        data-testid={testId}
       />
     </label>
   );

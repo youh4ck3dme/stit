@@ -12,7 +12,7 @@ function HistoriaPage() {
       <h1 className="font-display text-4xl">História</h1>
       <p className="mt-2 text-muted">Verdikt a typ. Celý text len ak si ho v profile dovolil uložiť.</p>
       {checks.length === 0 ? (
-        <div className="mt-8 rounded-2xl border border-line bg-raised p-5">
+        <div className="mt-8 border-t border-line pt-6" data-testid="historia-empty">
           <p>Zatiaľ nič. Prvá kontrola je na hlavnej obrazovke.</p>
           <Link
             to="/kontrola"
@@ -23,13 +23,14 @@ function HistoriaPage() {
           </Link>
         </div>
       ) : (
-        <ul className="mt-6 space-y-2">
+        <ul className="mt-6 space-y-2" data-testid="historia-list">
           {checks.map((item) => (
             <li key={item.id}>
               <Link
                 to="/historia/$id"
                 params={{ id: item.id }}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-raised px-4 py-3"
+                data-testid={`historia-item-${item.id}`}
+                className="flex min-h-14 items-center justify-between gap-3 border-b border-line px-1 py-3"
               >
                 <span>
                   <span

@@ -140,27 +140,35 @@ export function AppShell({ children }: { children: ReactNode }) {
   const senior = useShield((state) => state.settings.senior);
   const family = useShield((state) => state.family);
   const phone = family?.guardianPhone ?? "";
-  const showCall = senior && phone && family?.viewAs === "chraneny";
+  const showCall = Boolean(senior && phone && family?.viewAs === "chraneny");
 
   return (
-    <div className={`min-h-dvh bg-bg text-fg ${senior ? "senior" : ""}`}>
-      <header className="mx-auto flex w-full max-w-lg items-center justify-between px-5 pt-5">
-        <Link to="/" className="rounded-md">
+    <div
+      className={`atmosphere relative flex min-h-[100dvh] flex-col bg-bg text-fg ${senior ? "senior" : ""}`}
+      data-testid="app-shell"
+      data-senior={senior ? "true" : "false"}
+    >
+      <div className="grain pointer-events-none absolute inset-0" aria-hidden="true" />
+      <header className="relative z-10 mx-auto flex w-full max-w-lg items-center justify-between px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
+        <Link to="/" className="rounded-md" data-testid="brand-link" aria-label="Štít — domov">
           <Wordmark />
         </Link>
         {senior ? (
-          <span className="rounded-full bg-surface px-3 py-1 text-sm text-muted">Jednoduché</span>
+          <span className="bg-surface px-3 py-1 text-sm text-muted">Jednoduché</span>
         ) : (
           <Link to="/navod" className="text-sm text-muted">
             Ako vložiť
           </Link>
         )}
       </header>
-      <main className="safe-pad mx-auto w-full max-w-lg px-5 pt-5">
+      <main className="safe-pad relative z-10 mx-auto w-full max-w-lg flex-1 px-5 pt-5">
         {ready ? children : <p className="text-muted">Načítavam…</p>}
       </main>
       {senior ? (
-        <div className="nav-safe fixed inset-x-0 bottom-0 border-t border-line bg-raised/95 px-4 pt-3 backdrop-blur">
+        <div
+          className="nav-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-raised/95 px-4 pt-3 backdrop-blur"
+          data-testid="senior-dock"
+        >
           <div className="mx-auto flex max-w-lg gap-2 pb-3">
             {showCall && (
               <a
@@ -175,19 +183,26 @@ export function AppShell({ children }: { children: ReactNode }) {
               to="/kontrola"
               search={{ text: "", url: "", title: "", vzor: "" }}
               className="flex min-h-14 flex-1 items-center justify-center rounded-xl bg-surface text-lg font-semibold text-fg"
+              data-testid="nav-kontrola"
             >
               Skontrolovať
             </Link>
           </div>
           <div className="mx-auto flex max-w-lg justify-center gap-4 pb-3 text-sm text-faint">
-            <Link to="/profil">Profil</Link>
-            <Link to="/rodina" search={{ kod: "" }}>
+            <Link to="/profil" data-testid="nav-profil">
+              Profil
+            </Link>
+            <Link to="/rodina" search={{ kod: "" }} data-testid="nav-rodina">
               Rodina
             </Link>
           </div>
         </div>
       ) : (
-        <nav className="nav-safe fixed inset-x-0 bottom-0 border-t border-line bg-raised/95 backdrop-blur">
+        <nav
+          className="nav-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-raised/95 backdrop-blur"
+          data-testid="bottom-nav"
+          aria-label="Hlavná navigácia"
+        >
           <ul className="mx-auto grid max-w-lg grid-cols-5">
             {NAV.map((item) => {
               const active = path === item.to || path.startsWith(`${item.to}/`);
@@ -196,7 +211,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <li key={item.to}>
                   <Link
                     to={item.to}
-                    className={`flex min-h-16 flex-col items-center justify-center gap-1 text-xs ${
+                    aria-current={active ? "page" : undefined}
+                    data-testid={`nav-${item.to.replace("/", "")}`}
+                    className={`flex min-h-16 flex-col items-center justify-center gap-1 text-xs transition-colors ${
                       active ? "text-brass" : "text-faint"
                     }`}
                   >
@@ -246,7 +263,7 @@ export function BankList() {
 export function ResultBody({ analysis, pending = false }: { analysis: Analysis; pending?: boolean }) {
   const bad = analysis.verdict !== "v-poriadku";
   return (
-    <div className="space-y-4">
+    <div className="anim-verdict space-y-4" data-testid="result-body">
       <VerdictCard analysis={analysis} />
       <section className="rounded-2xl border border-line bg-raised p-5">
         <h2 className="font-display text-2xl">Čo spraviť</h2>

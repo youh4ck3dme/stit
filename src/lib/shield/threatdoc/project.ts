@@ -14,16 +14,20 @@ export type PersistedThreatDoc = Omit<ThreatDoc, "patches"> & { patches?: never 
 
 export function toPersistedSafe(doc: ThreatDoc): PersistedThreatDoc {
   const explainObs = new Set(doc.verdict.explain.flatMap((e) => e.obs_ids));
-  const observations = doc.observations
-    .filter((o) => explainObs.has(o.id))
-    .slice(0, 8)
-    .map((o) => ({
-      ...o,
-      assert: {
-        ...o.assert,
-        payload: trimPayload(o.assert.payload, 256),
-      },
-    }));
+  // Keep explain winners + remote/AI feed rows for forensic read-path.
+  const keep = doc.observations.filter(
+    (o) =>
+      explainObs.has(o.id) ||
+      o.plugin_id.startsWith("feed.") ||
+      o.plugin_id === "stit.ai",
+  );
+  const observations = keep.slice(0, 12).map((o) => ({
+    ...o,
+    assert: {
+      ...o.assert,
+      payload: trimPayload(o.assert.payload, 256),
+    },
+  }));
 
   const winner = doc.hypotheses.find((h) => doc.verdict.from_hypotheses.includes(h.id));
   const hypotheses = winner ? [winner] : doc.hypotheses.slice(0, 1);

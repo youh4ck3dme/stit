@@ -255,6 +255,7 @@ function KontrolaPage() {
 
   return (
     <AppShell>
+      <div className="anim-rise" data-testid="kontrola-page">
       <h1 className="font-display text-4xl">{senior ? "Je to podvod?" : "Skontrolovať"}</h1>
       <p className="mt-2 text-muted">
         {senior
@@ -270,6 +271,7 @@ function KontrolaPage() {
           value={text}
           onChange={(event) => setText(event.target.value)}
           placeholder="Vlož sem podozrivú správu alebo odkaz"
+          data-testid="kontrola-input"
           className="check-input mt-2 min-h-44 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-fg outline-none placeholder:text-faint"
         />
       </label>
@@ -301,6 +303,7 @@ function KontrolaPage() {
         type="button"
         disabled={busy}
         onClick={() => void submit()}
+        data-testid="kontrola-submit"
         className="mt-3 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-brass text-lg font-semibold text-ink disabled:opacity-60"
       >
         {busy && <Loader2 className="size-5 animate-spin" />}
@@ -325,6 +328,7 @@ function KontrolaPage() {
           </div>
         </div>
       )}
+      </div>
     </AppShell>
   );
 }

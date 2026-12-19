@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #141210;
-  --color-raised: #1c1915;
-  --color-surface: #262119;
+  --color-bg: #12100e;
+  --color-raised: #1a1713;
+  --color-surface: #252018;
   --color-surface-2: #312b22;
   --color-fg: #f4efe6;
   --color-muted: #b3a696;
@@ -25,6 +25,8 @@
   --radius-lg: 1.15rem;
   --radius-xl: 1.5rem;
   --radius-2xl: 1.85rem;
+  --shell-max: 32rem;
+  --nav-h: 4.25rem;
 }
 
 @layer base {
@@ -37,6 +39,7 @@
     color: var(--color-fg);
     font-family: var(--font-sans);
     text-wrap: pretty;
+    min-height: 100dvh;
   }
   h1,
   h2,
@@ -74,8 +77,27 @@
   }
 }
 
+/* Full-bleed ink atmosphere (landing + shell wash) */
+.atmosphere {
+  background:
+    radial-gradient(120% 80% at 50% -10%, rgb(198 163 106 / 0.18), transparent 55%),
+    radial-gradient(90% 60% at 100% 20%, rgb(225 91 74 / 0.08), transparent 45%),
+    radial-gradient(70% 50% at 0% 80%, rgb(143 202 150 / 0.06), transparent 40%),
+    linear-gradient(180deg, #16130f 0%, var(--color-bg) 42%, #0e0c0a 100%);
+}
+
+.grain::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0.07;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: soft-light;
+}
+
 .safe-pad {
-  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--nav-h) + 1.75rem + env(safe-area-inset-bottom));
 }
 .nav-safe {
   padding-bottom: env(safe-area-inset-bottom);
@@ -83,4 +105,56 @@
 .senior .check-input {
   min-height: 14rem;
   font-size: 1.25rem;
+}
+.senior {
+  font-size: 1.0625rem;
+}
+.senior h1 {
+  font-size: clamp(2rem, 8vw, 2.75rem);
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes ring-draw {
+  from {
+    stroke-dashoffset: 180;
+  }
+}
+@keyframes fade-expand {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.anim-rise {
+  animation: rise-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-rise-delay {
+  animation: rise-in 480ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+.anim-verdict {
+  animation: rise-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-forensic[open] > .forensic-body {
+  animation: fade-expand 280ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-rise,
+  .anim-rise-delay,
+  .anim-verdict,
+  .anim-forensic[open] > .forensic-body {
+    animation: none;
+  }
 }
